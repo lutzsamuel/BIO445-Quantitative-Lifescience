@@ -135,6 +135,115 @@ shinyApp(ui = ui, server = server)
 
 
 
+Prblem 1 exercise c:
+
+calculate by hand each time step the change
+```{r}
+
+ui2 <- fluidPage(
+  titlePanel("Model with manual calculation"),
+  sidebarLayout(
+  sidebarPanel(
+    selectInput("treatment", "treatment at day 100", choices = c(1, 0)),
+    sliderInput("dt", "time increments", min = 0.001, max = 1, value = 0.1)),
+  mainPanel(
+    plotOutput("plot"))))
+
+server2 <- function(input, output){
+  output$plot <- renderPlot({
+    
+    dt2 <- input$dt
+    lambda2 = 1000 
+    deltaT2 = 0.05
+    deltaI2 = log(2)/1.39
+    beta2 <-5/(lambda2/deltaT2/deltaI2)
+    
+    xstartTI.Manual2 <- c(Ta2 = lambda2/deltaT2,
+                  I2 = 1)
+    out.TI.manual2 <- rbind(c(t2=0, xstartTI.Manual2))
+
+    if(input$treatment == "0"){
+    
+      for(k in 1:2000){
+      
+        t2  <- out.TI.manual2[nrow(out.TI.manual2), "t2"]
+      
+        Ta2 <- out.TI.manual2[nrow(out.TI.manual2), "Ta2"]
+      
+        I2  <- out.TI.manual2[nrow(out.TI.manual2), "I2"]
+      
+      
+        dT2 <- (lambda2 - deltaT2 * Ta2 - beta2 * Ta2 * I2) * dt2
+      
+        dI2 <- (beta2 * Ta2 * I2 - deltaI2 * I2) * dt2
+      
+      
+        t_updated2  = t2 + dt2
+      
+        Ta_updated2 = Ta2 + dT2
+        I_updated2  = I2 + dI2
+      
+      
+        out.TI.manual2 <- rbind(out.TI.manual2, c(t_updated2, Ta_updated2, I_updated2))
+      }
+    }
+    
+    if(input$treatment == "1"){
+      for(k in 1:2000){
+        t2  <- out.TI.manual2[nrow(out.TI.manual2), "t2"]
+        if(t2 < 100){
+          
+          Ta2 <- out.TI.manual2[nrow(out.TI.manual2), "Ta2"]
+          I2  <- out.TI.manual2[nrow(out.TI.manual2), "I2"]
+          dT2 <- (lambda2 - deltaT2 * Ta2 - beta2 * Ta2 * I2) * dt2
+          dI2 <- (beta2 * Ta2 * I2 - deltaI2 * I2) * dt2
+      
+      
+          t_updated2  = t2 + dt2
+      
+          Ta_updated2 = Ta2 + dT2
+      
+          I_updated2  = I2 + dI2
+      
+      
+          out.TI.manual2 <- rbind(out.TI.manual2, c(t_updated2, Ta_updated2, I_updated2))
+        }
+      if(t2 >= 100){
+        
+        Ta2 <- out.TI.manual2[nrow(out.TI.manual2), "Ta2"]
+      
+        I2  <- out.TI.manual2[nrow(out.TI.manual2), "I2"]
+        
+        dT2 <- (lambda2 - deltaT2 * Ta2 - 0 * Ta2 * I2) * dt2
+        
+        dI2 <- (0 * Ta2 * I2 - deltaI2 * I2) * dt2
+        
+        t_updated2  = t2 + dt2
+      
+        Ta_updated2 = Ta2 + dT2
+      
+        I_updated2  = I2 + dI2
+      
+      
+        out.TI.manual2 <- rbind(out.TI.manual2, c(t_updated2, Ta_updated2, I_updated2))
+      }
+      }
+    }
+    
+    out.TI.manual2<-as.data.frame(out.TI.manual2)
+    
+    ggplot(out.TI.manual2, aes(x = t2, y = Ta2)) +
+      geom_point() +
+      geom_point(aes(x = t2, y =I2), col = "red")
+    })
+}
+
+shinyApp(ui = ui2, server = server2)
+
+```
+
+
+
 
 
 
@@ -147,29 +256,34 @@ Calculate the parameters for rate I
 #import data
 virusLoad <- read_csv("Content_per_day/Day_two_content/Exercises Olat Upload/data/virusLoadOnTreatment.csv")
 
-ggplot(virusLoad, aes(x = time, y = V)) +
+#original data log transformed is roughly linear
+ggplot(virusLoad, aes(x = time, y = log(V))) +
   geom_point()
 
 
-
-getSSG <- function(parm){
-  Io_fi <- parm[1]
-  deltaI <- parm[2]
+est_par <- function(parameters){
   
-  I_fit <- Io_fi * exp((-deltaI) * virusLoad$time)
-  SSQ <- (log(I_fit) - log(virusLoad$V))**2
+  I0_fit <- parameters[1]
+  deltaI_fit <- parameters[2]
+  
+  I_fit <- I0_fit * exp((-deltaI_fit) * virusLoad$time) #estimates points via function
+  
+  SSQ <- (log(I_fit) - log(virusLoad$V))**2 #calculates difference in log scale
   
   return(sum(SSQ))
-
 }
 
-I0_fit <- optim(par = c(1, 1), fn = getSSG)$par[1]
-deltaI_fit <- optim(par = c(1,1), fn = getSSG)$par[2]
 
+I0_fit <- optim(par = c(1, 1), fn = est_par)$par[1]
+deltaI_fit <- optim(par = c(1,1), fn = est_par)$par[2]
+
+#predict points with fitted parameters
+virusLoad <- virusLoad |> mutate(fitted= I0_fit * exp(-deltaI_fit * time))
 
 
 ggplot(virusLoad, aes(x = time, y = log(V))) +
-  geom_point()
+  geom_point() +
+  geom_line(aes(x = time, y = log(fitted), col = "red"))
 
 model <- lm(log(V) ~ time, virusLoad)
 deltaI_est <- summary(model)["coefficients"][[1]][1]
@@ -180,72 +294,161 @@ deltaI_est <- summary(model)["coefficients"][[1]][1]
 
 
 #t1/2 
-t1_2 <- log(1/2)/(deltaI_fit)
+t1_2 <- log(1/2)/(-deltaI_fit)
 
 ```
 
 
-## problem 3
-120
- 
-121
- 
+
+
+
+
+##problem 2 d
+do the same with the TIV model
+
 ```{r}
-122
- 
-123
- 
-data3 <- read_csv("Content_per_day/Day_two_content/Exercises Olat Upload/data/dataset_problem3.csv")
-124
- 
-125
- 
-getSSG3 <- function(parm){
-126
- 
-  Io_fi_H <- parm[1]
-127
- 
-  deltaI_H <- parm[2]
-128
- 
-  c1 <- parm[3]
-129
- 
-  c2 <- 1-c1
-130
- 
+
+#reform getSSQ for the extended model
+
+
+getSSQ_TVI <- function(parameters){
   
-131
- 
   
-132
- 
-  I_fit_H <- Io_fi_H * exp((-deltaI_H) * data3$time)
-133
- 
-  SSQ <- (log(I_fit) - log(data3$V))**2
-134
- 
+  I0_fit <- parameters[1]
+  deltaV_fit <- parameters[2]
+  deltaI_fit <- parameters[3]
+  V0_fit <- parameters[4]
+  p_fit <- parameters[5]
   
-135
- 
+  V_fit <- ((p_fit * I0_fit) / (deltaV_fit - deltaI_fit)) * exp(-deltaI_fit * virusLoad$time) + 
+    (V0_fit - p_fit * I0_fit / (deltaV_fit - deltaI_fit)) * exp(-deltaV_fit * virusLoad$time)
+  
+  SSQ <- (log(V_fit) - log(virusLoad$V)) ** 2
+  
   return(sum(SSQ))
-136
- 
-137
- 
-} 
-Stage line	
+}
+
+
+I0_estim <- optim(par = c(I0_fit, 1, deltaI_fit, 1, 1 ), fn = getSSQ_TVI)$par[1]
+deltaV_estim <- optim(par = c(I0_fit, 1, deltaI_fit, 1, 1 ), fn = getSSQ_TVI)$par[2]
+deltaI_estim <- optim(par = c(I0_fit, 1, deltaI_fit, 1, 1 ), fn = getSSQ_TVI)$par[3]
+V0_estim <- optim(par = c(I0_fit, 1, deltaI_fit, 1, 1 ), fn = getSSQ_TVI)$par[4]
+p_estim <- optim(par = c(I0_fit, 1, deltaI_fit, 1, 1 ), fn = getSSQ_TVI)$par[5]
+
+
+virusLoad <- virusLoad |> mutate(V_fitted = ((p_estim * I0_estim) / (deltaV_estim - deltaI_estim)) * exp(-deltaI_estim * virusLoad$time) + 
+    (V0_estim - p_estim * I0_estim / (deltaV_estim - deltaI_estim)) * exp(-deltaV_estim * virusLoad$time)
+   )
+
+
+ggplot(virusLoad, aes(x =time, y = log(V))) +
+  geom_point() +
+  geom_line(aes(x =time, y = log(V_fitted), col = "red"))
+
+
+```
+
+
+
+## problem 3
+
+
+
+```{r}
+
+data3 <- read_csv("/home/BIO144_FS26/Users/samlut/Qantitative Life science/BIO445-Quantitative-Lifescience/made scripts/Content_per_day/Day_two_content/Exercises Olat Upload/data/dataset_problem3.csv")
+
+getSSQ_TII <- function(parameters){
+
+  I0_H_fit <- parameters[1]
+  I0_L_fit <- parameters[2]
+  deltaI_H_fit <- parameters[3]
+  deltaI_L_fit <- parameters[4]
+  lambda_fit <- parameters[5]
+  c_fit <- parameters[6]
+  beta_H_fit <- parameters[7]
+  beta_L_fit <- parameters[8]
   
-Discard line	
- 
-138
- 
-139
- 
-I0_fit <- optim(par = c(1, 1, 0.5), fn = getSSG3)$par[1]
-140
- 
-deltaI_fit <- optim(par = c(1,1, 0.5), fn = getSSG3)$par[2
+  
+  T_fit <- -lambda/(c_fit * beta_H_fit * data3$V + (1-c) * beta_L_fit * data3$V) * data3$time
+  
+  
+  I_H_fit <- I0_H_fit * exp(-deltaI_H_fit * data3$time)
+  I_L_fit <- I0_L_fit * exp(-deltaI_L_fit * data3$time)
+  V <- I_H_fit
+  
+  
+}
+```
+
+
+```{r}
+
+
+# Import data
+virusLoad <- data.frame(
+  time = c(40.6259716, 27.0036482, 18.9977267,
+           12.9072175, 6.1152731, 0),
+  V = c(985.2343, 1113.4245, 1204.7817,
+        1466.8535, 3269.7798, 15013.6951)
+)
+
+# Two-phase exponential decay model
+getSSQ <- function(parm) {
+
+  A <- exp(parm[1])
+  deltaH <- exp(parm[2])
+  B <- exp(parm[3])
+  deltaL <- exp(parm[4])
+
+  V_fit <- A * exp(-deltaH * virusLoad$time) +
+           B * exp(-deltaL * virusLoad$time)
+
+  sum((log(V_fit) - log(virusLoad$V))^2)
+}
+
+# Fit the model
+fit <- optim(
+  par = log(c(13000, 0.3, 2000, 0.01)),
+  fn = getSSQ
+)
+
+# Extract fitted parameters
+A <- exp(fit$par[1])
+deltaH <- exp(fit$par[2])
+B <- exp(fit$par[3])
+deltaL <- exp(fit$par[4])
+
+# Display results
+results <- c(
+  A = A,
+  delta_I_H = deltaH,
+  B = B,
+  delta_I_L = deltaL
+)
+
+print(results)
+
+
+virusLoad$V_fit <- A * exp(-deltaH * virusLoad$time) +
+                   B * exp(-deltaL * virusLoad$time)
+
+ggplot(virusLoad, aes(x = time)) +
+  geom_point(aes(y = log(V)), size = 3) +
+  geom_line(aes(y = log(V_fit)), color = "blue") +
+  scale_y_log10() +
+  labs(
+    x = "Time (days)",
+    y = "Viral load",
+    title = "Two-phase HIV viral load decay"
+  ) +
+  theme_classic()
+
+
+half_life_H <- log(2)/deltaH
+half_life_L <- log(2)/deltaL
+
+half_life_H
+half_life_L
+```
 
